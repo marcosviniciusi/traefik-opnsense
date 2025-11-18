@@ -1,0 +1,96 @@
+################################################################
+# Global configuration
+################################################################
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+################################################################
+# Log configuration
+################################################################
+log:
+  level: "INFO"
+  format: "common"
+  filePath: "/var/log/traefik/traefik.log"
+
+#accessLog:
+#  filePath: "/var/log/traefik/access.log"
+#  format: "common"
+
+################################################################
+# API and dashboard configuration
+################################################################
+api:
+  insecure: false
+  dashboard: false
+
+################################################################
+# Entrypoints configuration - Interfaces específicas
+################################################################
+entryPoints:
+  web:
+    address: ":80"
+    http:
+      redirections:
+        entryPoint:
+          to: "websecure"
+          scheme: "https"
+          permanent: true
+  
+  websecure:
+    address: ":443"
+    http:
+      tls:
+        options: "default"
+
+  postgres:
+    address: ":5432"
+
+  mariadb:
+    address: ":3306"
+    
+  redis:
+    address: ":6379"
+  
+################################################################
+# TLS Configuration - Mozilla Observatory A+ Rating
+################################################################
+tls:
+  options:
+    default:
+      minVersion: "VersionTLS12"
+      sniStrict: true
+      cipherSuites:
+        - "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384"
+        - "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+        - "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305"
+        - "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305"
+        - "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256"
+        - "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+      curvePreferences:
+        - "CurveP521"
+        - "CurveP384"
+
+################################################################
+# Certificate Resolvers - Cloudflare DNS Challenge
+################################################################
+certificatesResolvers:
+  letsencrypt:
+    acme:
+      email: "YOUR-EMAIL"
+      storage: "/var/db/traefik/acme.json"
+      caServer: "https://acme-v02.api.letsencrypt.org/directory"
+      dnsChallenge:
+        provider: "cloudflare"
+        delayBeforeCheck: 30
+        resolvers:
+          - "1.1.1.1:53"
+          - "1.0.0.1:53"
+
+################################################################
+# Providers
+################################################################
+providers:
+  file:
+    filename: "/usr/local/etc/traefik.toml"
+    watch: true
