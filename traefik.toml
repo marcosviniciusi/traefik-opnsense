@@ -144,6 +144,16 @@
     [http.routers.emby.tls]
       certResolver = "letsencrypt"
 
+      #SSL BACKEND EXAMPLE
+  [http.routers.vault-local]
+    rule = "Host(`vault.YOUR.DOMAIN`)"
+    entryPoints = ["websecure"]
+    priority = 50
+    middlewares = ["full-local", "security-headers"]
+    service = "vault-service"
+    [http.routers.vault-local.tls]
+      certResolver = "letsencrypt"
+
   ################################################################
   # Nível 3: PUBLIC (Internet + Local + VPN)
   ################################################################
