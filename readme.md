@@ -49,18 +49,49 @@ fetch -o /usr/local/etc/pkg/repos/mimugmail.conf https://www.routerperformance.n
 
 ### 4. Configure System Tunables
 
-Go to **System → Settings → Tunables** and add the following entries to allow Traefik to bind to privileged ports (80 and 443):
+Add the following entries to `/etc/sysctl.conf` to allow Traefik to bind to privileged ports (80 and 443):
+```bash
+# Edit the sysctl configuration file
+echo 'security.mac.portacl.enabled=1' >> /etc/sysctl.conf
+echo 'security.mac.portacl.port_high=1023' >> /etc/sysctl.conf
+echo 'security.mac.portacl.suser_exempt=1' >> /etc/sysctl.conf
+echo 'net.inet.ip.portrange.reservedlow=0' >> /etc/sysctl.conf
+echo 'net.inet.ip.portrange.reservedhigh=0' >> /etc/sysctl.conf
+echo 'security.mac.portacl.rules=uid:475:tcp:80,uid:475:tcp:443' >> /etc/sysctl.conf
+```
 
-| Tunable | Value | Description |
+Or manually edit `/etc/sysctl.conf` and add:
+```bash
+security.mac.portacl.enabled=1
+security.mac.portacl.port_high=1023
+security.mac.portacl.suser_exempt=1
+net.inet.ip.portrange.reservedlow=0
+net.inet.ip.portrange.reservedhigh=0
+security.mac.portacl.rules=uid:475:tcp:80,uid:475:tcp:443
+```
+
+**Apply the changes:**
+```bash
+# Load the new sysctl settings
+sysctl -f /etc/sysctl.conf
+
+# Verify the settings
+sysctl security.mac.portacl.enabled
+sysctl security.mac.portacl.rules
+```
+
+**Configuration Explanation:**
+
+| Setting | Value | Description |
 |---------|-------|-------------|
-| `security.mac.portacl.enabled` | `1` | Enable port access control |
-| `security.mac.portacl.port_high` | `1023` | Set high port range for restrictions |
-| `security.mac.portacl.suser_exempt` | `1` | Exempt superuser from restrictions |
+| `security.mac.portacl.enabled` | `1` | Enable port access control module |
+| `security.mac.portacl.port_high` | `1023` | Set high port range for restrictions (ports < 1024) |
+| `security.mac.portacl.suser_exempt` | `1` | Exempt superuser from port restrictions |
 | `net.inet.ip.portrange.reservedlow` | `0` | Remove low reserved port range |
 | `net.inet.ip.portrange.reservedhigh` | `0` | Remove high reserved port range |
 | `security.mac.portacl.rules` | `uid:475:tcp:80,uid:475:tcp:443` | Allow Traefik user (UID 475) to bind ports 80 and 443 |
 
-> **Note:** UID 475 is the default user ID for the Traefik service on OPNsense.
+> **Note:** UID 475 is the default user ID for the Traefik service on OPNsense. These settings persist across reboots.
 
 ### 5. Configure Environment Variables
 
@@ -89,10 +120,10 @@ mkdir -p /var/db/traefik
 mkdir -p /var/log/traefik
 
 # Create ACME certificate storage file
-touch /var/db/traefik/acme.json
+touch /var/db/traefik/acme.json /var/run/traefik.pid
 
 # Set proper ownership
-chown -R traefik:traefik /var/log/traefik /var/db/traefik
+chown -R traefik:traefik /var/log/traefik /var/db/traefik /var/run/traefik.pid
 
 # Secure ACME certificate file (required by Let's Encrypt)
 chmod 600 /var/db/traefik/acme.json
