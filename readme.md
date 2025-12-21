@@ -27,13 +27,32 @@ The configuration includes modern TLS settings, secure ciphers, and best practic
 
 ### 1. Enable Port Access Control at Boot
 
-Add the MAC portacl module to load at boot time:
+Add the MAC portacl module to load at boot time using the persistent configuration file:
 
 ```bash
-echo 'mac_portacl_load="YES"' >> /boot/loader.conf
+echo 'mac_portacl_load="YES"' >> /boot/loader.conf.local
 ```
 
-### 2. Add Community Repository
+> **Note:** We use `/boot/loader.conf.local` instead of `/boot/loader.conf` because the latter gets overwritten during OPNsense system updates. The `.local` variant persists across updates and reboots.
+
+After adding this configuration, you'll need to reboot OPNsense for the kernel module to load:
+
+```bash
+reboot
+```
+
+### 2. Important: OPNsense Web GUI Port Conflict
+
+**Before proceeding**, ensure the OPNsense Web GUI is not using ports 80/443, as Traefik needs to bind to these ports.
+
+1. Navigate to **System → Settings → Administration**
+2. Change **TCP Port** from `443` to a different port (e.g., `8443`)
+3. Check the box **"Disable web GUI redirect rule"**
+4. Save and apply the changes
+
+> **Warning:** After changing the port, you'll need to access the OPNsense GUI using the new port (e.g., `https://firewall.local:8443`). Make note of the new port before applying changes to avoid losing access.
+
+### 3. Add Community Repository
 
 Download and install the mimugmail repository configuration:
 
@@ -41,44 +60,47 @@ Download and install the mimugmail repository configuration:
 fetch -o /usr/local/etc/pkg/repos/mimugmail.conf https://www.routerperformance.net/mimugmail.conf
 ```
 
-### 3. Install Traefik Plugin via WebGUI
+### 4. Install Traefik Plugin via WebGUI
 
 1. Navigate to **System → Firmware → Plugins**
 2. Check the box **"Show community plugins"**
 3. Search for and install: **os-traefik-maxit**
 
-### 4. Configure System Tunables
+### 5. Configure System Tunables
 
-Add the following entries to `/etc/sysctl.conf` to allow Traefik to bind to privileged ports (80 and 443):
+Create a startup script to configure port access control. This file will persist across reboots:
+
 ```bash
-# Edit the sysctl configuration file
-echo 'security.mac.portacl.enabled=1' >> /etc/sysctl.conf
-echo 'security.mac.portacl.port_high=1023' >> /etc/sysctl.conf
-echo 'security.mac.portacl.suser_exempt=1' >> /etc/sysctl.conf
-echo 'net.inet.ip.portrange.reservedlow=0' >> /etc/sysctl.conf
-echo 'net.inet.ip.portrange.reservedhigh=0' >> /etc/sysctl.conf
-echo 'security.mac.portacl.rules=uid:475:tcp:80,uid:475:tcp:443' >> /etc/sysctl.conf
+cat > /usr/local/etc/rc.syshook.d/start/20-traefik-portacl << 'EOF'
+#!/bin/sh
+
+# Enable MAC portacl framework
+/sbin/sysctl security.mac.portacl.enabled=1
+/sbin/sysctl security.mac.portacl.port_high=1023
+/sbin/sysctl security.mac.portacl.suser_exempt=1
+
+# Remove low port restrictions
+/sbin/sysctl net.inet.ip.portrange.reservedlow=0
+/sbin/sysctl net.inet.ip.portrange.reservedhigh=0
+
+# Allow UID 475 (traefik) to bind to ports 80 and 443
+/sbin/sysctl security.mac.portacl.rules=uid:475:tcp:80,uid:475:tcp:443
+EOF
+
+# Make the script executable
+chmod +x /usr/local/etc/rc.syshook.d/start/20-traefik-portacl
 ```
 
-Or manually edit `/etc/sysctl.conf` and add:
-```bash
-security.mac.portacl.enabled=1
-security.mac.portacl.port_high=1023
-security.mac.portacl.suser_exempt=1
-net.inet.ip.portrange.reservedlow=0
-net.inet.ip.portrange.reservedhigh=0
-security.mac.portacl.rules=uid:475:tcp:80,uid:475:tcp:443
-```
+## Why create this file?
 
-**Apply the changes:**
-```bash
-# Load the new sysctl settings
-sysctl -f /etc/sysctl.conf
+By default, FreeBSD (the base OS for OPNsense) restricts non-root processes from binding to privileged ports (ports below 1024, such as 80 and 443). Since Traefik runs as a non-root user for security reasons, it cannot directly bind to these ports without additional permissions.
 
-# Verify the settings
-sysctl security.mac.portacl.enabled
-sysctl security.mac.portacl.rules
-```
+This `rc.syshook.d` startup script uses FreeBSD's `mac_portacl` kernel module to grant specific port binding permissions to the Traefik binary. By creating this file, you're configuring the system to automatically apply these permissions at boot time, allowing Traefik to listen on ports 80 (HTTP) and 443 (HTTPS) without requiring root privileges.
+
+This approach maintains security best practices by:
+- Keeping Traefik running as a non-privileged user
+- Granting only the minimum necessary permissions (binding to specific ports)
+- Ensuring permissions are applied consistently after system reboots
 
 **Configuration Explanation:**
 
@@ -93,7 +115,26 @@ sysctl security.mac.portacl.rules
 
 > **Note:** UID 475 is the default user ID for the Traefik service on OPNsense. These settings persist across reboots.
 
-### 5. Configure Environment Variables
+> **Alternative Method:** You can also configure these tunables through the OPNsense Web GUI at **System → Settings → Tunables** if you prefer a GUI-based approach. However, the startup script method is recommended as it's more reliable and version-controlled.
+
+**Reboot Required:** After creating this file, reboot OPNsense to ensure all kernel modules and tunables are properly loaded:
+
+```bash
+reboot
+```
+
+### 6. Configure Static and Dynamic Configuration Files
+
+**Important:** The Traefik plugin provides a Web GUI interface for managing configuration files, which ensures they persist across reboots.
+
+1. Navigate to **Services → Traefik → General**
+2. In the **Static Configuration** section, paste your `traefik.yml` content (see below)
+3. In the **Dynamic Configuration** section, paste your `traefik.toml` content (see below)
+4. Click **Apply**
+
+> **Note:** While you can manually create `/usr/local/etc/traefik.yml` and `/usr/local/etc/traefik.toml`, these files may be overwritten during updates or reboots. Using the Web GUI ensures persistence and proper integration with the OPNsense plugin system.
+
+### 7. Configure Environment Variables
 
 Edit `/etc/rc.conf` and add the following lines to configure Let's Encrypt with Cloudflare DNS validation:
 
@@ -106,7 +147,7 @@ traefik_conf=/usr/local/etc/traefik.yml
 
 > **Cloudflare API Token Setup:** You can create an API token at [Cloudflare Dashboard](https://dash.cloudflare.com/profile/api-tokens) with `Zone:DNS:Edit` permissions for your domain(s).
 
-### 6. Create Required Directories and Set Permissions
+### 8. Create Required Directories and Set Permissions
 
 Run the following commands to create necessary directories and files with proper ownership:
 
@@ -490,6 +531,22 @@ When multiple routers match, Traefik uses priority:
 
 > **Note:** The `traefik.toml` file is monitored by Traefik (when `watch: true` is enabled) and changes are applied automatically without restarting the service.
 
+## DNS Configuration
+
+### Internal DNS Resolution
+
+If you're using an internal DNS server (like AdGuard Home or Pi-hole) and your domains need to resolve to internal IP addresses:
+
+1. **Add DNS Override in Unbound** (if using OPNsense's built-in DNS):
+   - Navigate to **Services → Unbound DNS → Overrides**
+   - Add entries for your domains pointing to your OPNsense/Traefik IP
+
+2. **Configure Upstream DNS** (if using AdGuard Home/Pi-hole):
+   - Add OPNsense's Unbound DNS server as an upstream DNS server
+   - Example: If OPNsense is at `192.168.1.1`, add `192.168.1.1:53` as upstream
+
+This ensures internal devices can resolve your domain names to the correct internal IP addresses while external DNS (Cloudflare) handles Let's Encrypt validation.
+
 ## Starting Traefik
 
 Enable and start the Traefik service:
@@ -534,16 +591,30 @@ service traefik status
 - Check logs: `tail -50 /var/log/traefik/traefik.log`
 - Verify `acme.json` permissions are `600`
 - Ensure Cloudflare API token is valid
+- Check that configuration files are properly set in **Services → Traefik → General**
 
 ### Port binding errors
-- Verify system tunables are correctly set
+- Verify system tunables are correctly set: `sysctl security.mac.portacl`
+- Check if OPNsense Web GUI has been moved to a different port (not 80/443)
 - Check if another service is using ports 80/443: `sockstat -4 -l | grep -E ':(80|443)'`
 - Confirm Traefik user (UID 475) exists: `id traefik`
+- Ensure MAC portacl module is loaded: `kldstat | grep mac_portacl`
 
 ### Certificate issues
 - Verify Cloudflare API token has DNS edit permissions
 - Check DNS propagation for your domain
 - Review ACME logs in `/var/log/traefik/traefik.log`
+- Ensure `delayBeforeCheck` is set appropriately (30 seconds recommended)
+
+### Configuration files not persisting after reboot
+- **Always use the Web GUI** at **Services → Traefik → General** to configure static and dynamic configuration
+- Manual file edits may be overwritten by the plugin
+- If you need to edit files manually, ensure they have proper ownership: `chown traefik:traefik /usr/local/etc/traefik.*`
+
+### DNS resolution issues
+- Verify Unbound DNS overrides are configured for internal domains
+- Check that AdGuard/Pi-hole has OPNsense's Unbound as upstream DNS
+- Test DNS resolution: `dig yourdomain.com @192.168.1.1` (replace with your OPNsense IP)
 
 ## License
 
