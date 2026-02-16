@@ -32,7 +32,7 @@ cp /usr/local/etc/inc/interfaces.inc /usr/local/etc/inc/interfaces.inc.bak
 2. Criar o script de patch:
 
 ```bash
-cat > /usr/local/sbin/patch_interfaces_dhcpv6.php << 'PATCH'
+cat > /tmp/patch_interfaces.php << 'PATCH'
 <?php
 $file = '/usr/local/etc/inc/interfaces.inc';
 $content = file_get_contents($file);
@@ -71,7 +71,7 @@ PATCH
 3. Executar o patch:
 
 ```bash
-php /usr/local/sbin/patch_interfaces_dhcpv6.php
+php /tmp/patch_interfaces.php
 ```
 
 4. Reiniciar o dpinger:
